@@ -117,42 +117,6 @@ static void jkHud_ClearStockReadout(int baseX, int baseY, int x, int y, int w, i
 #undef HUD_SCALED
 #define HUD_SCALED(x) ((int)((flex_t)(x) * jkHud_GetRenderScale()))
 
-#ifdef TARGET_XBOX
-static void jkHud_BuildXboxCrosshair(rdRect *rects, int x, int y, flex_t resolutionScale, flex_t size, flex_t lineWidth)
-{
-    int gap, radius, length, stroke, odd;
-    int i;
-
-    /* The Xbox UI squeezes X in anamorphic modes. A one-logical-pixel
-     * stroke can land between output samples, especially on 480-line output.
-     * Keep two logical pixels and symmetric, non-overlapping arms. */
-    if (!(size >= 0.2f)) size = 0.2f;
-    if (size > 2.0f) size = 2.0f;
-    gap = (int)(resolutionScale * 6.0f * size + 0.5f);
-    radius = (int)(resolutionScale * 18.0f * size + 0.5f);
-    if (gap < 1) gap = 1;
-    if (radius < gap + 2) radius = gap + 2;
-    length = radius - gap;
-    if (!(lineWidth >= 2.0f)) lineWidth = 2.0f;
-    if (lineWidth > 2 * gap) lineWidth = (flex_t)(2 * gap);
-    stroke = (int)lineWidth;
-    odd = stroke & 1;
-
-    rects[0].x = x - radius;
-    rects[1].x = x + gap + odd;
-    rects[2].y = y - radius;
-    rects[3].y = y + gap + odd;
-    for (i = 0; i < 2; ++i) {
-        rects[i].y = y - stroke / 2;
-        rects[i].width = length;
-        rects[i].height = stroke;
-        rects[i + 2].x = x - stroke / 2;
-        rects[i + 2].width = stroke;
-        rects[i + 2].height = length;
-    }
-}
-#endif
-
 void jkHud_DrawGPU();
 
 int jkHud_Startup()
@@ -1066,10 +1030,10 @@ void jkHud_DrawGPU()
     int v18; // eax
     stdFont *ammoFont; // esi
     flex_d_t v20; // st7
+#ifndef TARGET_XBOX
     int32_t v21; // rax
     int v22; // esi
     int v23; // edi
-#ifndef TARGET_XBOX
     int v24; // ebp
     int v25; // ebx
 #endif
@@ -1420,24 +1384,21 @@ void jkHud_DrawGPU()
 #else
         v20 = (flex_d_t)Video_format.width * 0.0015625;
 #endif // QOL_IMPROVEMENTS
+#ifndef TARGET_XBOX
         v21 = (int32_t)(v20 + v20 + Video_modeStruct.aViewSizes[Video_modeStruct.viewSizeIdx].xMax - -0.5);
         v22 = v21;
         v23 = (int32_t)((flex_d_t)(unsigned int)Video_format.height * 0.0020833334
                       + (flex_d_t)(unsigned int)Video_format.height * 0.0020833334
                       + Video_modeStruct.aViewSizes[Video_modeStruct.viewSizeIdx].yMax
                       - -0.5);
+#endif
         if ( Video_format.format.bpp == 8 )
             tmpInt = 48;
         else
             tmpInt = stdColor_Indexed8ToRGB16(0x30u, (rdColor24 *)Video_aPalette, &Video_format.format);
 #ifdef TARGET_XBOX
-        {
-            rdRect rects[4];
-            int i;
-            jkHud_BuildXboxCrosshair(rects, v22, v23, (flex_t)v20,
-                                     jkPlayer_crosshairScale, jkPlayer_crosshairLineWidth);
-            for (i = 0; i < 4; ++i) std3D_DrawUIClearedRect(tmpInt, &rects[i]);
-        }
+        std3D_XboxDrawCrosshair((unsigned char)tmpInt, (float)v20,
+                               jkPlayer_crosshairScale, jkPlayer_crosshairLineWidth);
 #else
         v24 = (int32_t)(v20 * 18.0 * jkPlayer_crosshairScale - -0.5);
         v25 = (int32_t)(v20 * 6.0 * jkPlayer_crosshairScale - -0.5);

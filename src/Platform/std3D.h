@@ -140,6 +140,7 @@ void std3D_XboxSetHudGlyphSampling(int enable);
 int std3D_XboxUsesScalarTextureLighting(const rdDDrawSurface *texture);
 void std3D_XboxDebugLogPaletteState(const char *tag);
 void std3D_XboxDrawColorEffects(void);
+void std3D_XboxDrawCrosshair(unsigned char palIdx, float resolutionScale, float size, float lineWidth);
 unsigned char *std3D_XboxBeginMapRaster(int width, int height);
 void std3D_XboxDrawMapRaster(int width, int height);
 int std3D_XboxCaptureBackBufferRGB(int x, int y, int w, int h, unsigned char *outRgb, int outPitch);

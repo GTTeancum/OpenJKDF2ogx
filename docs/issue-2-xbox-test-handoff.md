@@ -1,35 +1,39 @@
-# Xbox regression handoff: issue #2
+# Issue #2: Xbox retest
 
-Both reports in [issue #2](https://github.com/GTTeancum/OpenJKDF2ogx/issues/2) are in scope. This is a candidate, not a verified console fix. Use the exact candidate SHA in the draft PR description.
+Test both issue items against the exact candidate SHA in the draft PR description. The previous revision passed the xemu automap check but did not fix crosshair centering or 720p arm symmetry. Do not reuse previous candidate results for this revision.
 
-## Build and setup
+## Preflight and build
 
-- Keep the reported release as a comparison: v1.0 is commit `6c05c0c63863ca36a272a9422d8a3a5305c0e48f`. The candidate's source baseline is `5cf556af894fb4f756e6ac30f019228cd8baa8e0` on `master`.
-- In a separate checkout at the candidate SHA, use the existing Xbox XDK 5558/VC71 environment from the repository README. Run `build_xbox.bat clean`, then `build_xbox.bat`. Require exit success and a newly generated `build/xbox/release/default.xbe`.
-- Use separate test installs/profiles and the same owned game assets and save for before/after. Do not replace the user's active game folder or release artifacts. Use an original Xbox where available. If using xemu, report it as emulator-only; don't label absent hardware/video modes as passed.
-- Record console/emulator, video output (480i, 480p, or 720p), dashboard aspect and any display-calibration settings.
+- Use a clean, separate candidate worktree. Keep the working checkout, installed game, and saves intact.
+- XDK 5558 / VC71 is required. Check that both generated `src/globals.c` and `src/globals.h` are present before building. They are ignored by Git and not made by the Xbox batch file. If missing, copy the matching pair from the known working Xbox checkout into the candidate worktree only; do not commit them. If there is no matching pair, mark all six test cells BLOCKED.
+- Run `build_xbox.bat clean`, then `build_xbox.bat`. Verify a fresh `build/xbox/release/default.xbe` and record its SHA-256. Use a separate installation with your owned game data. The reported baseline is v1.0 (`6c05c0c63863ca36a272a9422d8a3a5305c0e48f`).
+- Label the actual platform (retail Xbox or xemu and version), output mode and aspect, and safe-zone settings. Verify the actual output rather than inferring it from a dashboard option. A result in one mode does not substitute for another.
 
-## A. BACK / automap freeze
+## Required matrix: run both checks in every row
 
-1. Load a normal Jedi Knight single-player level (for example, Nar Shaddaa, mission 1), pick an area where the wall outlines and player marker are easy to see, and press BACK while in gameplay. Try the same route with v1.0 first. Record whether the baseline locks with music still playing.
-2. On the candidate, expect the original automap to appear, not just the freeze to disappear. Verify that nearby outlines and player marker draw and update when moving or turning. Toggle BACK off/on at least ten times, then leave the map open while moving and turning for 30 seconds. Check that movement, the pause menu, and HUD stay responsive. The map outlines must not leave trails or a black background. Also smoke-test a Mysteries of the Sith mission if those assets are available.
-3. A missing map, stuck frame/input, broken marker, or overlay drawing after BACK is off is a failure. Record any Xbox-only diagnostic lines around the event; don't upload whole logs with private paths.
+| Actual output | A: BACK opens and closes a live automap | B: crosshair geometry and slider |
+| --- | --- | --- |
+| 480i 4:3 | Test on this build | Test on this build |
+| 480p 4:3 | Test on this build | Test on this build |
+| 720p 16:9 | Test on this build | Test on this build |
 
-## B. Crosshair scale and shape
+If a mode is unavailable, mark both of its cells BLOCKED. Mark an individual cell BLOCKED if you could not complete its check. Never report an overall pass unless all six cells pass. Supplemental 480-line anamorphic, split-screen, or Mysteries of the Sith checks are useful but do not replace the matrix.
 
-1. In single-player first-person, equip an ordinary blaster, turn the crosshair on, and aim at the same plain wall with no lock-on indicator. Under Setup → Gameplay, test each slider position from minimum to maximum. At a minimum capture the smallest position and 20%, 60%, 100%, and 200%. Use the same samples on v1.0 for comparison.
-2. Repeat on 480-line 4:3 and 720p/16:9 if the hardware exposes them. If available, also check 480-line anamorphic 16:9; use its intended display aspect when judging symmetry. At minimum and normal sizes, all four centered arms must remain visible, symmetric, and separate regardless of position. Size must grow monotonically; the normal setting should remain usable. Test that the crosshair toggle still hides it and third-person is unchanged. If a local split-screen session is available, briefly verify each crosshair remains centered in its own viewport.
-3. Capture one baseline/candidate comparison with the same mode and settings for each tested mode when practical.
+**A. Automap.** Load the same Nar Shaddaa save in each mode. Toggle BACK ten times, then move and turn for 30 seconds with the map open. The map must show live outlines and player marker over the moving world, not freeze or paint a black rectangle. Verify the map disappears after BACK and START still pauses. Record the baseline freeze where you already observed it, but do not invent baseline results in other modes.
 
-## Report back to this PR
+**B. Crosshair.** In first person with a blaster, aim at a plain surface with no lock-on marker, at the same position with no firing. Exercise all 11 slider steps. At 0%, 20%, and 100% in every mode, save native, unscaled screenshots and measure all four arms and their midpoint against the active viewport. Expect four separated arms, equal opposite lengths, no right/down offset (at most a half-pixel center tie), and visibly distinct 0% and 20% sizes. The 4:3 and native 720p rows should also have equal horizontal and vertical arm lengths. Verify off hides the reticle again. Do not fail the intentionally unchanged growing center gap on its own.
 
-Post one new top-level comment using the format below. Use one verdict per item. If the baseline issue cannot be reproduced, or hardware/mode is unavailable, state that explicitly; don't imply a verified retail fix. Include shortest useful log excerpts or shareable screenshots, and do not merge, publish, or update the original issue.
+## Report on this PR
+
+Make one new top-level comment, not an edit of an earlier result. Report PASS, FAIL, or BLOCKED **per cell**, include exact SHAs and short non-sensitive evidence. No merge, release, source push, or updates to the original issue.
 
 ```
-DOT-XBOX-ISSUE-2-RESULT
-Candidate SHA: <exact tested SHA>
-Hardware / video: <console or xemu version; mode(s); aspect>
-A Automap: PASS | FAIL | BLOCKED — <baseline and candidate outcomes>
-B Crosshair: PASS | FAIL | BLOCKED — <baseline and candidate outcomes, modes covered>
-Evidence: <relevant screenshot or short log excerpt>
+DOT-XBOX-ISSUE-2-RETEST
+Candidate SHA: <exact commit tested>
+XBE SHA-256: <fresh binary, or BLOCKED>
+Platform / calibration: <Xbox or xemu version, aspect, safe-zone>
+480i 4:3 — A Automap: <verdict + evidence>; B Crosshair: <verdict + arm lengths and center>
+480p 4:3 — A Automap: <verdict + evidence>; B Crosshair: <verdict + arm lengths and center>
+720p 16:9 — A Automap: <verdict + evidence>; B Crosshair: <verdict + arm lengths and center>
+Evidence: <native screenshots or first actionable build failure>
 ```
