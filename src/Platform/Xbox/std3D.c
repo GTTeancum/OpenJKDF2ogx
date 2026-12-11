@@ -3546,6 +3546,153 @@ void std3D_DrawUIClearedRectRGBA(unsigned char cr, unsigned char cg,
     glEnd();
 }
 
+/* Borrow the texture upload scratch synchronously between HUD draws. Map
+ * geometry is software-rasterized during this interval; no texture is
+ * allocated, retained or uploaded. Palette index zero is transparent. */
+unsigned char *std3D_XboxBeginMapRaster(int width, int height)
+{
+    if (!g_initialized || width <= 0 || height <= 0 ||
+        (size_t)height > sizeof(g_texScratch) / (size_t)width)
+        return NULL;
+    memset(g_texScratch, 0, (size_t)width * (size_t)height);
+    return g_texScratch;
+}
+
+void std3D_XboxDrawMapRaster(int width, int height)
+{
+    const rdColor24_local *pal = g_pCurrentPalette;
+    float aspect, sx, sy, x0, y0;
+    if (!pal) pal = (const rdColor24_local *)xbox_get_world_palette();
+    if (!pal) return;
+
+    /* Fit the source inside this player's logical viewport. Do not use
+     * HUD corner anchoring for individual runs: that would tear the map. */
+    aspect = xboxVideo_GetPixelAspectRatio();
+    sy = (float)g_xboxViewportH / (float)height;
+    sx = sy / aspect;
+    if (sx * width > g_xboxViewportW) {
+        sx = (float)g_xboxViewportW / (float)width;
+        sy = sx * aspect;
+    }
+    x0 = g_xboxViewportX + 0.5f * (g_xboxViewportW - width * sx);
+    y0 = 480.0f - g_xboxViewportY - 0.5f * (g_xboxViewportH + height * sy);
+
+    xbox_set_ui_state(0);
+    glViewport(0, 0, 640, 480);
+    glDisable(GL_TEXTURE_2D);
+    glBegin(GL_TRIANGLES);
+    for (int y = 0; y < height; ++y) {
+        const unsigned char *row = g_texScratch + y * width;
+        float top = y0 + y * sy, bottom = top + sy;
+        for (int x = 0; x < width;) {
+            int first = x;
+            unsigned char idx = row[x++];
+            if (!idx) continue;
+            while (x < width && row[x] == idx) ++x;
+            float left = x0 + first * sx, right = x0 + x * sx;
+            glColor4f(pal[idx].r / 255.0f, pal[idx].g / 255.0f, pal[idx].b / 255.0f, 1.0f);
+            glVertex3f(left, top, 0);     glVertex3f(right, top, 0); glVertex3f(right, bottom, 0);
+            glVertex3f(left, top, 0);     glVertex3f(right, bottom, 0); glVertex3f(left, bottom, 0);
+        }
+    }
+    glEnd();
+}
+
+/* Derive one set of integer output edges per axis, then mirror them.
+ * Symmetric logical quads alone can round to different pixel coverage at
+ * 720p. Sizing here must happen after anamorphic and safe-area scaling. */
+static int xbox_crosshair_round(float x)
+{
+    const int n = (int)(x + 0.5f);
+    return n > 0 ? n : 1;
+}
+
+static void xbox_crosshair_axis(int center2, float scale, int gap, int length,
+                                int width, int e[6])
+{
+    const int lo = center2 / 2 - xbox_crosshair_round(gap * scale);
+    const int hi = (center2 + 1) / 2 + xbox_crosshair_round(gap * scale);
+    const int len = xbox_crosshair_round(length * scale);
+    int stroke = xbox_crosshair_round(width * scale);
+    if ((stroke ^ center2) & 1) ++stroke;
+    e[0] = lo - len;
+    e[1] = lo;
+    e[2] = hi;
+    e[3] = hi + len;
+    e[4] = (center2 - stroke) / 2;
+    e[5] = (center2 + stroke) / 2;
+}
+
+static void xbox_crosshair_rects(const int viewport[4], float sx, float sy,
+                                 float resolutionScale, float size, float lineWidth,
+                                 int rects[4][4])
+{
+    int x[6], y[6], gap, radius, length, width;
+    float gapScale;
+    if (!(size >= 0.0f)) size = 0.0f;
+    if (size > 2.0f) size = 2.0f;
+    /* Keep the first candidate's gap curve, including its 20% gap floor.
+     * Give the 0% preset its own shorter arms without closing the gap. */
+    gapScale = size < 0.2f ? 0.2f : size;
+    gap = xbox_crosshair_round(resolutionScale * 6.0f * gapScale);
+    radius = xbox_crosshair_round(resolutionScale * 18.0f * size);
+    length = radius - gap;
+    if (length < 2) length = 2;
+    if (!(lineWidth >= 2.0f)) lineWidth = 2.0f;
+    if (lineWidth > 2 * gap) lineWidth = (float)(2 * gap);
+    width = (int)lineWidth;
+    xbox_crosshair_axis(viewport[0] + viewport[2], sx, gap, length, width, x);
+    xbox_crosshair_axis(viewport[1] + viewport[3], sy, gap, length, width, y);
+    rects[0][0] = x[0]; rects[0][1] = y[4]; rects[0][2] = x[1]; rects[0][3] = y[5];
+    rects[1][0] = x[2]; rects[1][1] = y[4]; rects[1][2] = x[3]; rects[1][3] = y[5];
+    rects[2][0] = x[4]; rects[2][1] = y[0]; rects[2][2] = x[5]; rects[2][3] = y[1];
+    rects[3][0] = x[4]; rects[3][1] = y[2]; rects[3][2] = x[5]; rects[3][3] = y[3];
+}
+
+void std3D_XboxDrawCrosshair(unsigned char palIdx, float resolutionScale,
+                            float size, float lineWidth)
+{
+    const rdColor24_local *pal = g_pCurrentPalette;
+    float r = 1.0f, g = 1.0f, b = 1.0f;
+    int output[4], viewport[4], rects[4][4], i;
+    float sx, sy;
+    if (!g_initialized) return;
+    if (!pal) pal = (const rdColor24_local *)xbox_get_world_palette();
+    if (pal) {
+        r = pal[palIdx].r / 255.0f;
+        g = pal[palIdx].g / 255.0f;
+        b = pal[palIdx].b / 255.0f;
+    }
+
+    xboxVideo_GetSafeViewportEdges(0, 0, 640, 480, output);
+    xboxVideo_GetSafeViewportEdges(g_xboxViewportX,
+        480 - g_xboxViewportY - g_xboxViewportH, g_xboxViewportW, g_xboxViewportH,
+        viewport);
+    sx = (output[2] - output[0]) / 640.0f;
+    sy = (output[3] - output[1]) / 480.0f;
+    if (sx <= 0.0f || sy <= 0.0f) return;
+    xbox_crosshair_rects(viewport, sx / xboxVideo_GetPixelAspectRatio(), sy,
+                        resolutionScale, size, lineWidth, rects);
+
+    xbox_set_ui_state(0);
+    glViewport(0, 0, 640, 480);
+    glDisable(GL_TEXTURE_2D);
+    glBegin(GL_TRIANGLES);
+    glColor4f(r, g, b, 1.0f);
+    for (i = 0; i < 4; ++i) {
+        /* Xbox D3D samples at integer pixel centers. Put edges halfway
+         * between samples, then convert back to the existing UI projection. */
+        const float x0 = (rects[i][0] - output[0] - 0.5f) / sx;
+        const float y0 = (rects[i][1] - output[1] - 0.5f) / sy;
+        const float x1 = (rects[i][2] - output[0] - 0.5f) / sx;
+        const float y1 = (rects[i][3] - output[1] - 0.5f) / sy;
+        glVertex3f(x0, y0, 0); glVertex3f(x1, y0, 0); glVertex3f(x1, y1, 0);
+        glVertex3f(x0, y0, 0); glVertex3f(x1, y1, 0); glVertex3f(x0, y1, 0);
+    }
+    glEnd();
+    if (!g_xboxUiViewportOverlay) std3D_XboxApplyViewport();
+}
+
 void std3D_DrawUIClearedRect(unsigned char palIdx, rdRect_local *dstRect)
 {
     /* Engine passes palette index for the colour. Resolve via current

@@ -71,6 +71,34 @@ static flex_t jkHud_GetRenderScale(void)
 
 
 #ifdef TARGET_XBOX
+/* On Xbox the overlay canvas supplies clip bounds, not writable pixels.
+ * Bind a scratch surface for this synchronous map pass only. The original
+ * rasterizer still handles the geometry, palette indices and dashed edges. */
+static void jkHud_XboxDrawOverlayMap(rdCanvas *canvas)
+{
+    stdVBuffer raster = {0};
+    stdVBuffer *original;
+    int w, h;
+    if (!sithOverlayMap_bShowMap || !canvas || !(original = canvas->vbuffer))
+        return;
+    w = original->format.width;
+    h = original->format.height;
+    if (canvas->xStart < 0 || canvas->yStart < 0 ||
+        canvas->widthMinusOne >= w || canvas->heightMinusOne >= h)
+        return;
+    raster.surface_lock_alloc = (char *)std3D_XboxBeginMapRaster(w, h);
+    if (!raster.surface_lock_alloc)
+        return;
+    raster.format.width = raster.format.width_in_pixels = w;
+    raster.format.height = h;
+    raster.format.width_in_bytes = w;
+    raster.format.format.bpp = 8;
+    canvas->vbuffer = &raster;
+    sithOverlayMap_Render1(canvas);
+    canvas->vbuffer = original;
+    std3D_XboxDrawMapRaster(w, h);
+}
+
 static void jkHud_ClearStockReadout(int baseX, int baseY, int x, int y, int w, int h)
 {
     flex_t scale = jkHud_GetRenderScale();
@@ -1002,11 +1030,13 @@ void jkHud_DrawGPU()
     int v18; // eax
     stdFont *ammoFont; // esi
     flex_d_t v20; // st7
+#ifndef TARGET_XBOX
     int32_t v21; // rax
     int v22; // esi
     int v23; // edi
     int v24; // ebp
     int v25; // ebx
+#endif
     int v26; // ecx
     int v27; // ecx
     size_t v29; // edx
@@ -1136,7 +1166,9 @@ void jkHud_DrawGPU()
     stdVBuffer* pOverlayBuffer = Video_pMenuBuffer;
     rdCanvas* pOverlayCanvas = Video_pCanvas;
 #else
+#ifndef TARGET_XBOX
     stdVBuffer* pOverlayBuffer = Video_pCanvasOverlayMap->vbuffer;
+#endif
     rdCanvas* pOverlayCanvas = Video_pCanvasOverlayMap;
 #endif
 
@@ -1151,11 +1183,14 @@ void jkHud_DrawGPU()
     if ( Video_modeStruct.b3DAccel )
         stdDisplay_VBufferLock(Video_pMenuBuffer);
 
+#ifdef TARGET_XBOX
+    jkHud_XboxDrawOverlayMap(pOverlayCanvas);
+#else
 #ifdef SDL2_RENDER
     stdDisplay_VBufferLock(pOverlayBuffer);
 #endif
-
     sithOverlayMap_Render1(pOverlayCanvas);
+#endif
     if ( Video_modeStruct.b3DAccel )
         stdDisplay_VBufferUnlock(Video_pMenuBuffer);
 
@@ -1349,16 +1384,22 @@ void jkHud_DrawGPU()
 #else
         v20 = (flex_d_t)Video_format.width * 0.0015625;
 #endif // QOL_IMPROVEMENTS
+#ifndef TARGET_XBOX
         v21 = (int32_t)(v20 + v20 + Video_modeStruct.aViewSizes[Video_modeStruct.viewSizeIdx].xMax - -0.5);
         v22 = v21;
         v23 = (int32_t)((flex_d_t)(unsigned int)Video_format.height * 0.0020833334
                       + (flex_d_t)(unsigned int)Video_format.height * 0.0020833334
                       + Video_modeStruct.aViewSizes[Video_modeStruct.viewSizeIdx].yMax
                       - -0.5);
+#endif
         if ( Video_format.format.bpp == 8 )
             tmpInt = 48;
         else
             tmpInt = stdColor_Indexed8ToRGB16(0x30u, (rdColor24 *)Video_aPalette, &Video_format.format);
+#ifdef TARGET_XBOX
+        std3D_XboxDrawCrosshair((unsigned char)tmpInt, (float)v20,
+                               jkPlayer_crosshairScale, jkPlayer_crosshairLineWidth);
+#else
         v24 = (int32_t)(v20 * 18.0 * jkPlayer_crosshairScale - -0.5);
         v25 = (int32_t)(v20 * 6.0 * jkPlayer_crosshairScale - -0.5);
         
@@ -1369,11 +1410,6 @@ void jkHud_DrawGPU()
 
         flex_t line_len = v24 - v25 + 1;
         flex_t line_width = jkPlayer_crosshairLineWidth;
-#ifdef TARGET_XBOX
-        /* Rectangles use integer pixel dimensions. The separate crosshair
-         * toggle controls visibility; a fractional width must not erase it. */
-        if (!(line_width >= 1.0f)) line_width = 1.0f;
-#endif
 
         rdRect rect1 = {(int)(v22 - v24), (int)(v23-(line_width/2)), (int)(line_len), (int)(line_width)}; // left
         rdRect rect2 = {(int)(v22 + v25), (int)(v23-(line_width/2)), (int)(line_len), (int)(line_width)}; // right
@@ -1384,6 +1420,8 @@ void jkHud_DrawGPU()
         std3D_DrawUIClearedRect(tmpInt, &rect2);
         std3D_DrawUIClearedRect(tmpInt, &rect3);
         std3D_DrawUIClearedRect(tmpInt, &rect4);
+
+#endif
 
         //rdRect rect1a = {(flex_d_t)Video_format.width/2, (flex_d_t)Video_format.height/2, 20, 20};
         //std3D_DrawUIClearedRect(tmpInt, &rect1a);
@@ -1654,7 +1692,9 @@ LABEL_116:
 #endif
 
 #ifdef SDL2_RENDER
+#ifndef TARGET_XBOX
     stdDisplay_VBufferUnlock(Video_pCanvasOverlayMap->vbuffer);
+#endif
     stdDisplay_VBufferUnlock(Video_pCanvas->vbuffer);
 #endif
 }

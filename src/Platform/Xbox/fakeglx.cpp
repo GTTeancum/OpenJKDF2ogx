@@ -198,6 +198,14 @@ static int xboxVideo_PhysicalY(int logicalY) {
     return logicalY;
 #endif
 }
+/* Inclusive origin and exclusive far edges in the native calibrated framebuffer. */
+extern "C" void xboxVideo_GetSafeViewportEdges(int x, int y, int w, int h, int edges[4])
+{
+    edges[0] = xboxDisplay_SafeEdge(xboxVideo_PhysicalX(x), gWidth, g_displaySafeX);
+    edges[1] = xboxDisplay_SafeEdge(xboxVideo_PhysicalY(y), gHeight, g_displaySafeY);
+    edges[2] = xboxDisplay_SafeEdge(xboxVideo_PhysicalX(x + w), gWidth, g_displaySafeX);
+    edges[3] = xboxDisplay_SafeEdge(xboxVideo_PhysicalY(y + h), gHeight, g_displaySafeY);
+}
 extern "C" int xboxVideo_Is720pPrototype(void) { return gWidth == 1280 && gHeight == 720; }
 class FakeGL;
 static FakeGL* gFakeGL;
@@ -3359,10 +3367,12 @@ private:
 #else
 			int top = (int)gHeight - (m_glViewPortY + m_glViewPortHeight);
 #endif
-			viewData.X = xboxDisplay_SafeEdge(xboxVideo_PhysicalX(m_glViewPortX), gWidth, g_displaySafeX);
-			viewData.Y = xboxDisplay_SafeEdge(xboxVideo_PhysicalY(top), gHeight, g_displaySafeY);
-			viewData.Width = xboxDisplay_SafeEdge(xboxVideo_PhysicalX(m_glViewPortX + m_glViewPortWidth), gWidth, g_displaySafeX) - viewData.X;
-			viewData.Height = xboxDisplay_SafeEdge(xboxVideo_PhysicalY(top + m_glViewPortHeight), gHeight, g_displaySafeY) - viewData.Y;
+			int edges[4];
+			xboxVideo_GetSafeViewportEdges(m_glViewPortX, top, m_glViewPortWidth, m_glViewPortHeight, edges);
+			viewData.X = edges[0];
+			viewData.Y = edges[1];
+			viewData.Width = edges[2] - edges[0];
+			viewData.Height = edges[3] - edges[1];
 			viewData.MinZ = m_glDepthRangeNear;
 			viewData.MaxZ = m_glDepthRangeFar;
 			m_pD3DDev->SetViewport(&viewData);

@@ -364,7 +364,7 @@ int jkGame_Update()
     }
 #endif
 
-#if defined(SDL2_RENDER)
+#if defined(SDL2_RENDER) && !defined(TARGET_XBOX)
     stdVBuffer* pOverlayBuffer = Video_pCanvasOverlayMap->vbuffer;
     stdDisplay_VBufferLock(pOverlayBuffer);
     stdDisplay_VBufferFill(pOverlayBuffer, Video_fillColor, 0);
