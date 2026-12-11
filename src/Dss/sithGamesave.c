@@ -314,6 +314,13 @@ skip_free_things:
             continue;
         }
         
+#ifdef TARGET_XBOX
+        if (sithComm_netMsgTmp.netMsg.cogMsgId == DSS_SURFACESTATUS) {
+            if (!sithDSS_ProcessSavedSurfaceStatus(&sithComm_netMsgTmp))
+                goto load_fail;
+            continue;
+        }
+#endif
         if (!sithComm_InvokeMsgByIdx(&sithComm_netMsgTmp))
         {
             stdPlatform_Printf("OpenJKDF2: Save load failed to invoke msg %u\n", sithComm_netMsgTmp.netMsg.cogMsgId);
@@ -443,7 +450,12 @@ int sithGamesave_SerializeAllThings(int mpFlags)
 
     for (uint32_t i = 0; i < sithWorld_pCurrentWorld->numSurfaces; i++)
     {
-        sithDSS_SendSurfaceStatus(&sithWorld_pCurrentWorld->surfaces[i], 0, mpFlags);
+#ifdef TARGET_XBOX
+        if (mpFlags == 4)
+            sithDSS_SendSavedSurfaceStatus(&sithWorld_pCurrentWorld->surfaces[i]);
+        else
+#endif
+            sithDSS_SendSurfaceStatus(&sithWorld_pCurrentWorld->surfaces[i], 0, mpFlags);
     }
 
     for (uint32_t i = 0; i < sithWorld_pCurrentWorld->numSectors; i++)
