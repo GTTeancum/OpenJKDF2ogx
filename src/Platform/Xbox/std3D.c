@@ -3546,6 +3546,58 @@ void std3D_DrawUIClearedRectRGBA(unsigned char cr, unsigned char cg,
     glEnd();
 }
 
+/* Borrow the texture upload scratch synchronously between HUD draws. Map
+ * geometry is software-rasterized during this interval; no texture is
+ * allocated, retained or uploaded. Palette index zero is transparent. */
+unsigned char *std3D_XboxBeginMapRaster(int width, int height)
+{
+    if (!g_initialized || width <= 0 || height <= 0 ||
+        (size_t)height > sizeof(g_texScratch) / (size_t)width)
+        return NULL;
+    memset(g_texScratch, 0, (size_t)width * (size_t)height);
+    return g_texScratch;
+}
+
+void std3D_XboxDrawMapRaster(int width, int height)
+{
+    const rdColor24_local *pal = g_pCurrentPalette;
+    float aspect, sx, sy, x0, y0;
+    if (!pal) pal = (const rdColor24_local *)xbox_get_world_palette();
+    if (!pal) return;
+
+    /* Fit the source inside this player's logical viewport. Do not use
+     * HUD corner anchoring for individual runs: that would tear the map. */
+    aspect = xboxVideo_GetPixelAspectRatio();
+    sy = (float)g_xboxViewportH / (float)height;
+    sx = sy / aspect;
+    if (sx * width > g_xboxViewportW) {
+        sx = (float)g_xboxViewportW / (float)width;
+        sy = sx * aspect;
+    }
+    x0 = g_xboxViewportX + 0.5f * (g_xboxViewportW - width * sx);
+    y0 = 480.0f - g_xboxViewportY - 0.5f * (g_xboxViewportH + height * sy);
+
+    xbox_set_ui_state(0);
+    glViewport(0, 0, 640, 480);
+    glDisable(GL_TEXTURE_2D);
+    glBegin(GL_TRIANGLES);
+    for (int y = 0; y < height; ++y) {
+        const unsigned char *row = g_texScratch + y * width;
+        float top = y0 + y * sy, bottom = top + sy;
+        for (int x = 0; x < width;) {
+            int first = x;
+            unsigned char idx = row[x++];
+            if (!idx) continue;
+            while (x < width && row[x] == idx) ++x;
+            float left = x0 + first * sx, right = x0 + x * sx;
+            glColor4f(pal[idx].r / 255.0f, pal[idx].g / 255.0f, pal[idx].b / 255.0f, 1.0f);
+            glVertex3f(left, top, 0);     glVertex3f(right, top, 0); glVertex3f(right, bottom, 0);
+            glVertex3f(left, top, 0);     glVertex3f(right, bottom, 0); glVertex3f(left, bottom, 0);
+        }
+    }
+    glEnd();
+}
+
 void std3D_DrawUIClearedRect(unsigned char palIdx, rdRect_local *dstRect)
 {
     /* Engine passes palette index for the colour. Resolve via current
