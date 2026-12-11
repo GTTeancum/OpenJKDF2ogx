@@ -29,6 +29,10 @@
 
 void sithDSS_SendSurfaceStatus(sithSurface *surface, int sendto_id, int mpFlags);
 int sithDSS_ProcessSurfaceStatus(sithCogMsg *msg);
+#ifdef TARGET_XBOX
+void sithDSS_SendSavedSurfaceStatus(sithSurface *surface);
+int sithDSS_ProcessSavedSurfaceStatus(sithCogMsg *msg);
+#endif
 void sithDSS_SendSectorStatus(sithSector *sector, int sendto_id, int mpFlags);
 int sithDSS_ProcessSectorStatus(sithCogMsg *msg);
 void sithDSS_SendSectorFlags(sithSector *pSector, int sendto_id, int mpFlags);

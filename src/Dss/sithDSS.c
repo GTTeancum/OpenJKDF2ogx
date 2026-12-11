@@ -94,7 +94,80 @@ const char* sithDSS_IdToStr(int id)
     return strs[id];
 }
 
-void sithDSS_SendSurfaceStatus(sithSurface *surface, int sendto_id, int mpFlags)
+#ifdef TARGET_XBOX
+/* Xbox save-only extension. Old readers consume the original packet prefix. */
+#define SAVE_MATERIAL_PATH_MAX 128
+#define SAVE_MATERIAL_TAG "SMAT"
+#define SAVE_MATERIAL_TAG_SIZE 4
+#define SAVE_MATERIAL_VERSION 1
+#define SAVE_MATERIAL_PREFIX_SIZE 6
+#define SAVE_MATERIAL_NONE 0
+#define SAVE_MATERIAL_LEVEL 1
+#define SAVE_MATERIAL_STATIC 2
+
+static int sithDSS_SaveMaterialPathEqual(const char *a, const char *b)
+{
+    unsigned int i;
+    for (i = 0; i < SAVE_MATERIAL_PATH_MAX; ++i) {
+        unsigned char ca = (unsigned char)a[i], cb = (unsigned char)b[i];
+        if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+        if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+        if (ca == '\\') ca = '/';
+        if (cb == '\\') cb = '/';
+        if (ca != cb) return 0;
+        if (!ca) return 1;
+    }
+    return 0;
+}
+
+static int sithDSS_ResolveSavedMaterial(const unsigned char *tail, unsigned int size,
+                                        int numericId, rdMaterial **out)
+{
+    unsigned int i, nameSize, scope;
+    const char *name;
+    sithWorld *world;
+    rdMaterial *candidate;
+
+    if (size <= SAVE_MATERIAL_PREFIX_SIZE ||
+        size > SAVE_MATERIAL_PREFIX_SIZE + SAVE_MATERIAL_PATH_MAX)
+        return 0;
+    for (i = 0; i < SAVE_MATERIAL_TAG_SIZE; ++i)
+        if (tail[i] != (unsigned char)SAVE_MATERIAL_TAG[i]) return 0;
+    if (tail[4] != SAVE_MATERIAL_VERSION) return 0;
+    scope = tail[5];
+    name = (const char *)tail + SAVE_MATERIAL_PREFIX_SIZE;
+    nameSize = size - SAVE_MATERIAL_PREFIX_SIZE;
+    if (name[nameSize - 1]) return 0;
+    for (i = 0; i + 1 < nameSize; ++i)
+        if (!name[i]) return 0;
+    if (scope == SAVE_MATERIAL_NONE && nameSize == 1) {
+        *out = NULL;
+        return 1;
+    }
+    if (nameSize == 1 || (scope != SAVE_MATERIAL_LEVEL && scope != SAVE_MATERIAL_STATIC))
+        return 0;
+
+    world = scope == SAVE_MATERIAL_STATIC ? sithWorld_pStatic : sithWorld_pCurrentWorld;
+    if (!world) return 0;
+    if (numericId >= 0 && ((numericId & 0x8000) != 0) == (scope == SAVE_MATERIAL_STATIC)) {
+        candidate = sithMaterial_GetByIdx(numericId);
+        if (candidate && sithDSS_SaveMaterialPathEqual(name, candidate->mat_full_fpath)) {
+            *out = candidate;
+            return 1;
+        }
+    }
+    for (i = 0; i < world->numMaterialsLoaded; ++i) {
+        candidate = &world->materials[i];
+        if (sithDSS_SaveMaterialPathEqual(name, candidate->mat_full_fpath)) {
+            *out = candidate;
+            return 1;
+        }
+    }
+    return 0; /* Missing or renamed asset: retain the surface's existing binding. */
+}
+#endif
+
+static void sithDSS_WriteSurfaceStatus(sithSurface *surface, int sendto_id, int mpFlags, int forSave)
 {
     NETMSG_START;
 
@@ -118,33 +191,91 @@ void sithDSS_SendSurfaceStatus(sithSurface *surface, int sendto_id, int mpFlags)
         NETMSG_PUSHU32(surface->adjoin->flags);
     }
     
+#ifdef TARGET_XBOX
+    if (forSave) {
+        rdMaterial *material = surface->surfaceInfo.face.material;
+        unsigned int i;
+        unsigned int scope = material ?
+            ((material->id & 0x8000) ? SAVE_MATERIAL_STATIC : SAVE_MATERIAL_LEVEL) : SAVE_MATERIAL_NONE;
+        const char *name = material ? material->mat_full_fpath : "";
+        for (i = 0; i < SAVE_MATERIAL_TAG_SIZE; ++i)
+            NETMSG_PUSHU8(SAVE_MATERIAL_TAG[i]);
+        NETMSG_PUSHU8(SAVE_MATERIAL_VERSION);
+        NETMSG_PUSHU8(scope);
+        for (i = 0; i + 1 < SAVE_MATERIAL_PATH_MAX && name[i]; ++i)
+            NETMSG_PUSHU8(name[i]);
+        NETMSG_PUSHU8(0);
+    }
+#else
+    (void)forSave;
+#endif
     NETMSG_END(DSS_SURFACESTATUS);
     
     sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, sendto_id, mpFlags, 1);
 }
 
-int sithDSS_ProcessSurfaceStatus(sithCogMsg *msg)
+void sithDSS_SendSurfaceStatus(sithSurface *surface, int sendto_id, int mpFlags)
+{
+    sithDSS_WriteSurfaceStatus(surface, sendto_id, mpFlags, 0);
+}
+
+#ifdef TARGET_XBOX
+void sithDSS_SendSavedSurfaceStatus(sithSurface *surface)
+{
+    sithDSS_WriteSurfaceStatus(surface, 0, 4, 1);
+}
+#endif
+
+static int sithDSS_ReadSurfaceStatus(sithCogMsg *msg, int fromSave)
 {
     uint32_t v1; // eax
     sithSurface *surface; // edi
-    int32_t v4; // ecx
-    
-    NETMSG_IN_START(msg);
+    int32_t v4;
+    int32_t numericId;
+    int materialResolved = 1;
+#ifdef TARGET_XBOX
+    unsigned int baseSize;
+    rdMaterial *resolved;
+#else
+    (void)fromSave;
+#endif
 
+    NETMSG_IN_START(msg);
+#ifdef TARGET_XBOX
+    if (fromSave && (msg->netMsg.msg_size < 40 || msg->netMsg.msg_size > sizeof(msg->pktData)))
+        return 0;
+#endif
     v1 = NETMSG_POPS16();
     if ( v1 >= sithWorld_pCurrentWorld->numSurfaces )
         return 0;
 
     surface = &sithWorld_pCurrentWorld->surfaces[v1];
 
+#ifdef TARGET_XBOX
+    baseSize = surface->adjoin ? 44 : 40;
+    if (fromSave && msg->netMsg.msg_size < baseSize)
+        return 0;
+#endif
     surface->surfaceFlags = NETMSG_POPU32();
-    surface->surfaceInfo.face.material = sithMaterial_GetByIdx(NETMSG_POPS32());
+    numericId = NETMSG_POPS32();
+#ifdef TARGET_XBOX
+    if (fromSave && msg->netMsg.msg_size > baseSize) {
+        materialResolved = sithDSS_ResolveSavedMaterial((const unsigned char *)msg->pktData + baseSize,
+            msg->netMsg.msg_size - baseSize, numericId, &resolved);
+        if (materialResolved)
+            surface->surfaceInfo.face.material = resolved;
+    }
+    else
+#endif
+        surface->surfaceInfo.face.material = sithMaterial_GetByIdx(numericId);
 
     v4 = NETMSG_POPS16();
-    if ( v4 == -1 || !surface->surfaceInfo.face.material || v4 >= surface->surfaceInfo.face.material->num_texinfo )
-        surface->surfaceInfo.face.wallCel = -1;
-    else
-        surface->surfaceInfo.face.wallCel = v4;
+    if (materialResolved) {
+        if ( v4 == -1 || !surface->surfaceInfo.face.material || v4 >= surface->surfaceInfo.face.material->num_texinfo )
+            surface->surfaceInfo.face.wallCel = -1;
+        else
+            surface->surfaceInfo.face.wallCel = v4;
+    }
 
     surface->surfaceInfo.face.clipIdk = NETMSG_POPVEC2();
     surface->surfaceInfo.face.extraLight = NETMSG_POPF32();
@@ -158,6 +289,18 @@ int sithDSS_ProcessSurfaceStatus(sithCogMsg *msg)
 
     return 1;
 }
+
+int sithDSS_ProcessSurfaceStatus(sithCogMsg *msg)
+{
+    return sithDSS_ReadSurfaceStatus(msg, 0);
+}
+
+#ifdef TARGET_XBOX
+int sithDSS_ProcessSavedSurfaceStatus(sithCogMsg *msg)
+{
+    return sithDSS_ReadSurfaceStatus(msg, 1);
+}
+#endif
 
 void sithDSS_SendSectorStatus(sithSector *sector, int sendto_id, int mpFlags)
 {
