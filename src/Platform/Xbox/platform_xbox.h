@@ -14,8 +14,8 @@
 
 /* Public release label shown by Xbox menus/loading screens. Keep this separate
    from save/network format versions. */
-#define OPENJKDF2_XBOX_BETA_VERSION    "v1.0"
-#define OPENJKDF2_XBOX_BETA_VERSION_W  L"v1.0"
+#define OPENJKDF2_XBOX_BETA_VERSION    "v1.1"
+#define OPENJKDF2_XBOX_BETA_VERSION_W  L"v1.1"
 
 /* ── Suppress unavailable features ────────────────────────────── */
 #define LINUX_TMP                    1

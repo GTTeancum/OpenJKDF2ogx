@@ -1,4 +1,4 @@
-"""Stage the Xbox v1.0 download from an explicit allowlist (no test install)."""
+"""Stage the Xbox v1.1 download from an explicit allowlist (no test install)."""
 from pathlib import Path
 import hashlib
 import json
@@ -6,8 +6,8 @@ import shutil
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / '.local/release-v1.0/package'
-NAME = 'OpenJKDF2x-Xbox-v1.0'
+OUT = ROOT / '.local/release-v1.1/package'
+NAME = 'OpenJKDF2x-Xbox-v1.1'
 STAGE = OUT / NAME
 
 
@@ -26,7 +26,7 @@ def main():
         add(f'build/xbox/release/{name}', name)
     for name in ('box art.png', 'README.md', 'LICENSE.md'):
         add(name, name)
-    add('docs/RELEASE_NOTES_v1.0.md', 'UPDATE_NOTES.md')
+    add('docs/RELEASE_NOTES_v1.1.md', 'UPDATE_NOTES.md')
     for name in ('OpenJKDF2xCutsceneConverter.exe', 'CUTSCENE_CONVERSION_README.txt'):
         add(f'tools/xbox/cutscene_converter/dist/{name}', name)
     for src in sorted((ROOT / 'resource/ui/bm').glob('*.bm')):
